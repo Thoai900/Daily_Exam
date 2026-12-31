@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "./data/types";
 import { waitText } from "./Home";
 import { Island } from "./Island";
-import { buildQuestion, isCorrect } from "./question";
-import { dayOf, grade, isDue, type Recs } from "./schedule";
+import { ListenButton } from "./ListenButton";
+import { buildQuestion, isCorrect, LETTERS } from "./question";
+import { dayOf, grade, isDue, type Rec, type Recs } from "./schedule";
+import { speak, stopSpeaking } from "./speech";
 
-const LETTERS = "ABCD";
+const KEEP_MISSES = 3;
+const distinct = (tasks: { item: Item }[]) => new Set(tasks.map((t) => t.item.id)).size;
 
-export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
-  items: Item[]; pool: Item[]; scope: Item[]; recs: Recs; save(r: Recs): void; onExit(): void; onAgain(): void;
+export function Session({ items, pool, scope, recs, save, canListen, onExit, onAgain }: {
+  items: Item[]; pool: Item[]; scope: Item[]; recs: Recs; save(r: Recs): void; canListen: boolean; onExit(): void; onAgain(): void;
 }) {
   // Câu sai được xếp lại cuối hàng cho tới khi trả lời đúng.
   const [queue, setQueue] = useState(() => items.map((item) => ({ item, retry: false })));
@@ -16,6 +19,9 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
   const [given, setGiven] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [peek, setPeek] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [audioError, setAudioError] = useState(false);
+  const beforeAnswer = useRef<Rec | undefined>(undefined);
   const [missed, setMissed] = useState<Item[]>([]);
   const nextButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -25,12 +31,13 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
   const question = useMemo(() => {
     if (!task) return null;
     const rec = recs[task.item.id];
-    return buildQuestion(task.item, pool, rec?.level ?? 0, rec?.seen ?? 0);
-  }, [index]);
+    return buildQuestion(task.item, pool, rec?.level ?? 0, rec?.seen ?? 0, canListen && !muted);
+  }, [index, muted]);
 
   const answered = given !== null;
   const correct = answered && !!question && isCorrect(given, question.answer);
-  const done = queue.length ? items.length - new Set(queue.slice(index + (correct ? 1 : 0)).map((t) => t.item.id)).size : 0;
+  const total = distinct(queue);
+  const done = total - distinct(queue.slice(index + (correct ? 1 : 0)));
   const finished = !task;
   const today = dayOf();
   const moreDue = scope.some((i) => isDue(recs[i.id], today));
@@ -41,8 +48,12 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
     setGiven(value);
     setPeek(false);
     const rec = recs[task.item.id];
-    if (!task.retry) save({ [task.item.id]: grade(rec, ok, today) });
-    else save({ [task.item.id]: { ...rec, at: Date.now(), seen: (rec?.seen ?? 0) + 1 } });
+    beforeAnswer.current = rec;
+    if (!task.retry) {
+      const graded = grade(rec, ok, today);
+      const miss = { at: graded.at, prompt: question.prompt, given: value.trim(), answer: question.answer };
+      save({ [task.item.id]: ok ? graded : { ...graded, misses: [miss, ...(rec?.misses ?? [])].slice(0, KEEP_MISSES) } });
+    } else save({ [task.item.id]: { ...rec, at: Date.now(), seen: (rec?.seen ?? 0) + 1 } });
     if (!ok) {
       if (!task.retry) setMissed((m) => [...m, task.item]);
       setQueue((q) => [...q, { item: task.item, retry: true }]);
@@ -55,11 +66,38 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
     window.scrollTo(0, 0);
   };
 
+  /** Câu sai: bỏ câu đó, trả lại điểm như trước khi trả lời, sang câu kế tiếp. */
+  const report = () => {
+    const old = beforeAnswer.current;
+    save({ [task.item.id]: { ...old, at: Date.now(), hidden: [...(old?.hidden ?? []), question!.source!] } });
+    setQueue((q) => q.filter((t, i) => i <= index || t.item.id !== task.item.id));
+    if (!task.retry) setMissed((m) => m.filter((i) => i.id !== task.item.id));
+    next();
+  };
+
+  const play = (rate = 1) => {
+    if (!question?.audio) return;
+    setAudioError(false);
+    speak(question.audio, rate).catch(() => setAudioError(true));
+  };
+  /** Không nghe được lúc này: bỏ các bài nghe còn lại, câu nghe rồi gõ thành câu đọc. */
+  const mute = () => {
+    const rest = queue.filter((t, i) => i < index || t.item.deck !== "listening");
+    stopSpeaking();
+    if (!rest.length) return onExit();
+    setQueue(rest);
+    setMuted(true);
+  };
+  useEffect(() => {
+    play();
+    return () => { stopSpeaking(); };
+  }, [question]);
+
   useEffect(() => { if (answered) nextButton.current?.focus({ preventScroll: true }); }, [answered]);
   useEffect(() => { if (index > 0) heading.current?.focus({ preventScroll: true }); }, [index]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPeek(false);
+      if (e.key === "Escape" && peek) { e.preventDefault(); setPeek(false); }
       if (question?.kind !== "choice" || answered || e.ctrlKey || e.metaKey || e.altKey) return;
       const i = "1234".includes(e.key) ? "1234".indexOf(e.key) : LETTERS.indexOf(e.key.toUpperCase());
       if (i >= 0 && question.options[i]) answer(question.options[i]);
@@ -73,16 +111,16 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
   const result = correct
     ? { title: "Đúng", line: task?.retry ? `Đã sửa được. ${again}` : again }
     : { title: "Chưa đúng", line: "Câu này sẽ quay lại cuối lượt" };
-  const firstTry = items.length - missed.length;
-  const summary = { title: "Xong lượt này", line: `${firstTry}/${items.length} mục đúng ngay lần đầu` };
+  const firstTry = total - missed.length;
+  const summary = { title: "Xong lượt này", line: `${firstTry}/${total} mục đúng ngay lần đầu` };
   const view = finished ? "done" : answered ? `answer-${index}` : peek ? "peek" : null;
 
   return (
     <div className="session">
-      <Island done={done} total={items.length} view={view} onToggle={answered || finished ? undefined : () => setPeek((p) => !p)}>
+      <Island done={done} total={total} view={view} onToggle={answered || finished ? undefined : () => setPeek((p) => !p)}>
         {view === "peek" ? (
           <>
-            <strong>Còn {items.length - done} mục</strong>
+            <strong>Còn {total - done} mục</strong>
             <button className="island-exit" onClick={onExit}>Dừng, giữ tiến độ đã làm</button>
           </>
         ) : (
@@ -114,9 +152,18 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
       ) : (
         <main>
           <p className="muted">{question!.ask}</p>
-          <h1 ref={heading} tabIndex={-1} className={question!.prompt.length > 32 ? "long" : ""}>
-            {question!.prompt.split("___").flatMap((part, i) => (i ? [<span key={i} className="blank" role="img" aria-label="chỗ trống" />, part] : [part]))}
+          <h1 ref={heading} tabIndex={-1} className={question!.prompt.length > 20 ? "long" : ""}>
+            {question!.kind === "choice" && question!.hideText && !answered ? "Câu hỏi và ba câu đáp" : question!.prompt.split("___").flatMap((part, i) => (i ? [<span key={i} className="blank" role="img" aria-label="chỗ trống" />, part] : [part]))}
           </h1>
+
+          {question!.audio && (
+            <div className="audio">
+              <button className="secondary" onClick={() => play()}>Nghe lại</button>
+              <button className="secondary" onClick={() => play(0.75)}>Nghe chậm</button>
+              {!answered && <button className="link" onClick={mute}>Bỏ phần nghe lượt này</button>}
+              {audioError && <p className="error" role="alert">Chưa phát được âm thanh. Bấm “Nghe lại” để thử lần nữa.</p>}
+            </div>
+          )}
 
           {question!.kind === "choice" ? (
             <div className="options" role="group" aria-label="Đáp án">
@@ -125,7 +172,7 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
                 return (
                   <button key={`${index}-${o}`} className={`option ${state}`} disabled={answered} onClick={() => answer(o)}>
                     <span className="bubble" aria-hidden>{LETTERS[i]}</span>
-                    <span>{o}</span>
+                    <span className={question!.kind === "choice" && question!.hideText && !answered ? "sr-only" : ""}>{question!.kind === "choice" && question!.hideText && !answered ? `Đáp án ${LETTERS[i]}` : o}</span>
                     {state === "right" && <span className="tag">Đáp án</span>}
                     {state === "wrong" && <span className="tag">Bạn chọn</span>}
                   </button>
@@ -134,7 +181,7 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
             </div>
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); answer(draft); }}>
-              <label htmlFor="typed">{question!.hint}</label>
+              <label htmlFor="typed">{question!.hint ?? "Từ còn thiếu"}</label>
               <input id="typed" key={index} value={draft} onChange={(e) => setDraft(e.target.value)} readOnly={answered} autoFocus
                 className={!answered ? "" : correct ? "right" : "wrong"} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
               {!answered && <button className="primary" disabled={!draft.trim()}>Trả lời</button>}
@@ -145,8 +192,15 @@ export function Session({ items, pool, scope, recs, save, onExit, onAgain }: {
             <div className="explain">
               <p className="front">{task.item.front}</p>
               <p>{task.item.back}</p>
-              {task.item.example && question!.kind === "choice" && <p className="muted" lang="en">{task.item.example.replace("___", task.item.front)}</p>}
+              {task.item.examples?.[0] && question!.kind === "choice" && <p className="muted" lang="en">{task.item.examples[0].replace("___", task.item.front)}</p>}
+              {question!.kind === "choice" && question!.audio && !question!.hideText && (
+                <div className="muted" lang="en">{question!.audio.map((l, i) => <p key={i}>{question!.audio!.some((x) => x.who) && (l.who ? "B: " : "A: ")}{l.text}</p>)}</div>
+              )}
               {task.item.note && <p className="muted">{task.item.note}</p>}
+              <div className="extras">
+                {canListen && !muted && task.item.deck === "vocab" && <ListenButton item={task.item} />}
+                {question!.source && <button className="link" onClick={report}>Báo câu này sai</button>}
+              </div>
               <div className="next"><button ref={nextButton} className="primary" onClick={next}>Tiếp tục</button></div>
             </div>
           )}

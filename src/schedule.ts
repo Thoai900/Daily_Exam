@@ -1,4 +1,4 @@
-import type { Item } from "./data/types";
+import type { Choice, Deck, Item } from "./data/types";
 
 /** Mọi thứ cần lưu về một mục. `at` quyết định bản nào mới hơn khi đồng bộ. */
 export interface Rec {
@@ -8,11 +8,29 @@ export interface Rec {
   /** Ngày đến hạn, tính bằng số ngày từ mốc. Không có = mục mới. */
   due?: number;
   seen?: number;
-  /** Chỉ có ở từ tự thêm. */
+  /** Số lần trả lời và số lần sai, chỉ tính lần đầu trong mỗi lượt. */
+  tries?: number;
+  fails?: number;
+  /** Các lần sai gần nhất, mới nhất ở đầu. */
+  misses?: Miss[];
+
+  /** Chỉ có ở mục tự thêm hoặc lấy từ Docs. */
   front?: string;
   back?: string;
+  deck?: Deck;
+  topic?: string;
+  fromDocs?: boolean;
   deleted?: boolean;
+
+  /** Câu do Claude soạn thêm, và câu đã bị báo sai. */
+  questions?: Choice[];
+  examples?: string[];
+  hidden?: string[];
+
+  /** Chỉ có ở bản ghi DOCS_KEY: mã các dòng kiến thức trong Docs đã xử lý. */
+  lines?: string[];
 }
+export interface Miss { at: number; prompt: string; given: string; answer: string }
 export type Recs = Record<string, Rec>;
 
 export const MAX_LEVEL = 5;
@@ -27,7 +45,7 @@ export const isDue = (rec: Rec | undefined, today: number) => rec?.due === undef
 
 /** Đúng khi đến hạn: lên một bậc. Đúng khi ôn sớm: giữ lịch. Sai: về bậc 0, mai gặp lại. */
 export function grade(rec: Rec | undefined, correct: boolean, today: number, at = Date.now()): Rec {
-  const base = { ...rec, at, seen: (rec?.seen ?? 0) + 1 };
+  const base = { ...rec, at, seen: (rec?.seen ?? 0) + 1, tries: (rec?.tries ?? 0) + 1, fails: (rec?.fails ?? 0) + (correct ? 0 : 1) };
   if (!correct) return { ...base, level: 0, due: today + 1 };
   if (!isDue(rec, today)) return base;
   const level = Math.min((rec?.level ?? 0) + 1, MAX_LEVEL);

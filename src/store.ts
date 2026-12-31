@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Rec, Recs } from "./schedule";
+import { use, type Db } from "./claude";
+import type { Recs } from "./schedule";
 
 const KEY = "daily-exam:v1";
 
@@ -13,18 +14,11 @@ function readLocal(): Recs {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; }
 }
 
-interface Snapshot { docs: { id: string; data(): Rec }[]; metadata: { fromCache: boolean } }
-interface Db {
-  collection(path: string): { onSnapshot(next: (s: Snapshot) => void, error: () => void): () => void };
-  doc(path: string): { set(rec: Rec): Promise<void> };
-}
-declare global { interface Window { claude?: { use(name: string): Promise<any> } } }
-
 /** Kho riêng của người xem khi app chạy trên claude.ai. Chạy nơi khác thì không có. */
 async function openRemote() {
-  const [db, user] = await Promise.all([window.claude?.use("db"), window.claude?.use("user")]) as [Db | null, { id(): Promise<string> } | null];
+  const [db, user] = await Promise.all([use("db"), use("user")]);
   const id = db && user && (await user.id());
-  return id ? { db: db!, path: `data/users/${id}` } : null;
+  return id ? { db, path: `data/users/${id}` } : null;
 }
 
 export type SaveState = "local" | "synced" | "error";
@@ -33,6 +27,8 @@ export type SaveState = "local" | "synced" | "error";
 export function useRecs() {
   const [recs, setRecs] = useState(readLocal);
   const [saveState, setSaveState] = useState<SaveState>("local");
+  /** Có sau khi đã tải xong tiến độ từ kho. */
+  const [db, setDb] = useState<Db | null>(null);
   const latest = useRef(recs);
   const remote = useRef<Awaited<ReturnType<typeof openRemote>>>(null);
   const queue = useRef(Promise.resolve());
@@ -48,7 +44,7 @@ export function useRecs() {
     if (!r) return;
     for (const [id, rec] of Object.entries(changes)) {
       queue.current = queue.current
-        .then(() => r.db.doc(`${r.path}/${id}`).set(rec))
+        .then(() => r.db.doc(`${r.path}/${id}`).set(JSON.parse(JSON.stringify(rec))))
         .then(() => setSaveState("synced"), () => setSaveState("error"));
     }
   };
@@ -65,6 +61,7 @@ export function useRecs() {
         // Chỉ ghi lên sau khi kho đã trả lời thật, tránh đè bản mới hơn từ máy khác.
         if (snap.metadata.fromCache || remote.current) return;
         remote.current = r;
+        setDb(r.db);
         setSaveState("synced");
         push(Object.fromEntries(Object.entries(all).filter(([id, rec]) => rec !== theirs[id])));
       }, () => setSaveState("error"));
@@ -76,5 +73,5 @@ export function useRecs() {
     apply({ ...latest.current, ...changes });
     push(changes);
   };
-  return { recs, save, saveState };
+  return { recs, save, saveState, db };
 }

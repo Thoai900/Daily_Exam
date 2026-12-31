@@ -2,7 +2,7 @@ import type { Choice, Item } from "./types";
 
 // Nguồn: Google Docs "Vocabulary". Nghĩa lấy từ Docs; câu ví dụ và câu hỏi được soạn thêm.
 const word = (front: string, back: string, example: string, note?: string): Item => ({
-  id: `v-${front.toLowerCase()}`, deck: "vocab", topic: "Từ vựng", front, back, example, note,
+  id: `v-${front.toLowerCase()}`, deck: "vocab", topic: "Từ vựng", front, back, examples: [example], note,
 });
 const pattern = (id: string, front: string, back: string, questions: Choice[]): Item => ({
   id, deck: "vocab", topic: "Mẫu câu", front, back, questions,
@@ -40,3 +40,10 @@ export const vocab: Item[] = [
     { prompt: "If you ___ practicing, your score will improve.", options: ["keep", "take", "spend", "let"] },
   ]),
 ];
+
+/** Cách viết trong Docs khác tên mục trong app: id suy từ Docs → id của mục. */
+export const vocabAliases: Record<string, string> = {
+  "v-take-time-money-effort-to-vo": "v-take-time",
+  "v-spend-time-money-v-ing": "v-spend-time",
+  "v-keep-v-ing": "v-keep-ving",
+};

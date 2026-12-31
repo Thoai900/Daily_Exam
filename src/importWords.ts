@@ -1,7 +1,7 @@
 export interface Pair { id: string; front: string; back: string }
 
 export const wordId = (front: string) =>
-  "v-" + front.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 80).replace(/^-|-$/g, "");
+  "v-" + front.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 80).replace(/^-|-$/g, "");
 
 /** Bảng dán từ Google Docs → mỗi hàng một dòng "từ = nghĩa". Không có bảng thì trả null. */
 export function tableToText(html: string): string | null {

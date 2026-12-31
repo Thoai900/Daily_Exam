@@ -58,9 +58,9 @@ button { cursor: pointer; touch-action: manipulation; }
 .home { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 40px; }
 .home header { display: grid; gap: 8px; align-content: start; justify-items: start; }
 .brand { font-size: 14px; font-weight: 600; }
-.scopes { display: flex; gap: 16px; margin-bottom: 16px; }
+.scopes { display: flex; flex-wrap: wrap; gap: 0 16px; margin-bottom: 16px; }
 .scopes button {
-  min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-muted);
+  min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-muted); white-space: nowrap;
   border-bottom: 2px solid transparent;
 }
 .scopes [aria-pressed="true"] { color: var(--text); font-weight: 600; border-color: var(--accent); }
@@ -84,7 +84,7 @@ details[open] summary .front { font-weight: 600; }
 .bubbles i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--edge); }
 .bubbles .on { background: var(--text); border-color: var(--text); }
 @media (min-width: 880px) {
-  .home { grid-template-columns: 320px minmax(0, 1fr); gap: 64px; padding-top: 64px; }
+  .home { grid-template-columns: 340px minmax(0, 1fr); gap: 64px; padding-top: 64px; }
   .home header { position: sticky; top: 64px; align-self: start; }
 }
 
@@ -156,3 +156,16 @@ input.wrong { border-color: var(--wrong); text-decoration: line-through; text-de
   font-weight: 600; text-decoration: underline; text-underline-offset: 4px;
 }
 .island-exit:focus-visible { outline-color: #fff; }
+
+/* Nút phụ dạng chữ */
+.link { min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
+.link:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
+.audio, .extras { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.audio { margin-top: 12px; gap: 8px; }
+.audio p { flex-basis: 100%; }
+
+/* Google Docs và câu soạn thêm */
+.sources { display: grid; gap: 12px; margin-top: 16px; font-size: 14px; }
+.weak { margin-bottom: 40px; }
+.weak ul { list-style: none; margin: 12px 0; padding: 0; }
+.weak li { padding: 12px 0; border-top: 1px solid var(--line); }
